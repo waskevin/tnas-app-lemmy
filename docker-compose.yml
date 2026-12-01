@@ -1,6 +1,58 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lemmy
+      POSTGRES_USER: lemmy
+      POSTGRES_PASSWORD: TM_Lemmy_DB_2026_4d91a7
+    volumes:
+      - lemmy-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lemmy -d lemmy"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  pictrs:
+    image: asonix/pictrs:0.5.25
+    restart: unless-stopped
+    environment:
+      PICTRS__SERVER__API_KEY: TM_Lemmy_DB_2026_4d91a7
+    user: "991:991"
+    volumes:
+      - lemmy-pictrs:/mnt
   lemmy:
     image: dessalines/lemmy:0.19.21
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pictrs:
+        condition: service_started
+    volumes:
+      - ./lemmy.hjson:/config/config.hjson:ro
     environment:
-      TZ: Asia/Shanghai
+      RUST_LOG: warn
+  lemmy-ui:
+    image: dessalines/lemmy-ui:0.19.21
+    restart: unless-stopped
+    depends_on:
+      - lemmy
+    environment:
+      LEMMY_UI_LEMMY_INTERNAL_HOST: lemmy:8536
+      LEMMY_UI_LEMMY_EXTERNAL_HOST: 127.0.0.1:10041
+      LEMMY_UI_HTTPS: "false"
+  proxy:
+    image: nginx:1-alpine
+    restart: unless-stopped
+    depends_on:
+      - lemmy
+      - lemmy-ui
+      - pictrs
+    ports:
+      - "10041:8536"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+volumes:
+  lemmy-postgres:
+  lemmy-pictrs:
